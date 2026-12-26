@@ -18,6 +18,7 @@ use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::HiDpi::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
 use windows::Win32::UI::Shell::PropertiesSystem::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -423,22 +424,70 @@ pub fn fullscreen(h: isize) -> Option<isize> {
         is_fullscreen_window(&class(w), style, IsZoomed(w).as_bool(), r, i.rcMonitor).then_some(m.0 as isize)
     }
 }
-/// Does what is visible of a window reach into this part of a monitor (`left, top, right, bottom`)?
-pub fn reaches(h: isize, monitor: isize, (l, t, r, b): (i32, i32, i32, i32)) -> bool {
+/// The topmost of these windows that is on that monitor and not minimised.
+pub fn front_on(list: &[isize], monitor: isize) -> Option<isize> {
     unsafe {
-        let w = hwnd(h);
-        // A maximised window hangs a little over the edges, into the next monitor.
-        if IsZoomed(w).as_bool() && MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST).0 as isize != monitor {
-            return false;
+        let mut next = GetTopWindow(None).ok();
+        while let Some(w) = next {
+            let h = id(w);
+            if list.contains(&h) && !IsIconic(w).as_bool() && !cloaked(w) && MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST).0 as isize == monitor {
+                return Some(h);
+            }
+            next = GetWindow(w, GW_HWNDNEXT).ok();
         }
-        let mut q = RECT::default();
-        // Without the invisible edges that are there to be grabbed.
-        if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).is_err() && GetWindowRect(w, &mut q).is_err() {
-            return false;
-        }
-        q.left < r && q.right > l && q.top < b && q.bottom > t
+        None
     }
 }
+
+pub fn maximized(h: isize) -> bool {
+    unsafe { IsZoomed(hwnd(h)).as_bool() }
+}
+
+thread_local! {
+    /// What a window was last asked to become, to notice one that will not get that short.
+    static ASKED: RefCell<HashMap<isize, (i32, i32)>> = RefCell::new(HashMap::new());
+}
+
+/// A window that is neither maximised nor full screen ends where the bar begins, at the line `edge`.
+pub fn keep_clear(h: isize, monitor: isize, edge: i32, bar_on_top: bool, min: i32) {
+    unsafe {
+        let w = hwnd(h);
+        // Not while it may be being dragged or resized.
+        if !IsWindowVisible(w).as_bool() || IsIconic(w).as_bool() || IsZoomed(w).as_bool() || cloaked(w) || GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 {
+            return;
+        }
+        if MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST).0 as isize != monitor || fullscreen(h).is_some() {
+            return;
+        }
+        let (mut r, mut seen) = (RECT::default(), RECT::default());
+        if GetWindowRect(w, &mut r).is_err() {
+            return;
+        }
+        // Without the invisible edges that are there to be grabbed.
+        if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut seen as *mut _ as _, size_of::<RECT>() as u32).is_err() {
+            seen = r;
+        }
+        let Some((top, bottom)) = smooth_core::clear::lift(seen.top, seen.bottom, edge, bar_on_top, min) else {
+            ASKED.with_borrow_mut(|a| a.remove(&h));
+            return;
+        };
+        let (mut top, bottom) = (top - (seen.top - r.top), bottom + (r.bottom - seen.bottom));
+        let mut height = bottom - top;
+        let resizable = WINDOW_STYLE(GetWindowLongW(w, GWL_STYLE) as u32).contains(WS_THICKFRAME);
+        let refused = ASKED.with_borrow_mut(|a| a.insert(h, (top, height))) == Some((top, height));
+        // One that cannot be made shorter is only moved.
+        if !resizable || refused {
+            height = r.bottom - r.top;
+            if !bar_on_top {
+                top = bottom - height;
+            }
+        }
+        // Posted, never sent: a program that hangs cannot take the bar with it. One that runs as administrator
+        // refuses, and stays where it is.
+        let _ = SetWindowPos(w, None, r.left, top, r.right - r.left, height, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+    }
+}
+
 fn is_shell_overlay(class: &str, exe: &str) -> bool {
     if matches!(class, "MultitaskingViewFrame" | "XamlExplorerHostIslandWindow" | "ForegroundStaging") {
         return true;

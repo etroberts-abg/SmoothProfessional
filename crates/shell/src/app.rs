@@ -986,6 +986,8 @@ impl App {
                 self.tray_foreground(false);
                 if self.game {
                     self.after(Tick::Windows, 40);
+                } else if self.st.cfg.bar.hide == Hide::Covered {
+                    self.after(Tick::Look, 40);
                 }
             }
             Msg::Windows(wins::Change::Moved) => self.after(Tick::Look, 60),
@@ -1450,10 +1452,20 @@ impl App {
         let front = if self.game && self.panel().is_some() && self.before != 0 && self.screens.iter().any(|s| s.input == foreground) { self.before } else { foreground };
         let mut covered: Vec<isize> = vec![];
         self.reached.clear();
+        let in_the_way = self.st.cfg.bar.hide == Hide::Covered;
+        // Windows are only moved when the bar has taken the taskbar's place.
+        let lifts = in_the_way && !self.game && !self.run.trial && !self.run.hands_off && self.st.cfg.general.replace_taskbar;
+        let apps: Vec<isize> = if in_the_way { self.st.wins.iter().map(|w| w.hwnd).collect() } else { vec![] };
         for s in &self.screens {
-            let reaches = |w: &wins::Win| !w.minimized && wins::reaches(w.hwnd, s.m.id, s.area(&self.st));
-            if self.st.cfg.bar.hide == Hide::Covered && self.st.wins.iter().any(reaches) {
+            // The bar leaves for a maximised or full-screen app in front. Every other window ends above it.
+            if in_the_way && wins::front_on(&apps, s.m.id).is_some_and(|h| wins::maximized(h) || wins::fullscreen(h) == Some(s.m.id)) {
                 self.reached.push(s.m.id);
+            }
+            if lifts {
+                let (edge, bar_on_top, min) = s.line(&self.st);
+                for &h in &apps {
+                    wins::keep_clear(h, s.m.id, edge, bar_on_top, min);
+                }
             }
             // What is in front on that screen decides, not only what has the keyboard.
             let top = self.st.wins.iter().find(|w| w.monitor == s.m.id && !w.minimized).map(|w| w.hwnd);

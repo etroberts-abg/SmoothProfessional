@@ -302,12 +302,13 @@ impl Overlay {
             self.reserve(st, true);
         }
     }
-    /// The part of the monitor the bar needs, down to the edge: `left, top, right, bottom`.
-    pub fn area(&self, st: &State) -> (i32, i32, i32, i32) {
-        let (m, h) = (&self.m, ((layout::STRIP + 4.0 - layout::MARGIN) * self.scale).round() as i32);
+    /// Where the bar begins: the line, whether the bar is above it, and the shortest a window is made for it.
+    pub fn line(&self, st: &State) -> (i32, bool, i32) {
+        let (m, h) = (&self.m, (layout::STRIP * self.scale).round() as i32);
+        let min = (240.0 * self.scale).round() as i32;
         match st.cfg.bar.edge {
-            Edge::Bottom => (m.x, m.y + m.h - h, m.x + m.w, m.y + m.h),
-            Edge::Top => (m.x, m.y, m.x + m.w, m.y + h),
+            Edge::Bottom => (m.y + m.h - h, false, min),
+            Edge::Top => (m.y + h, true, min),
         }
     }
     pub fn forget_strip(&mut self) {
