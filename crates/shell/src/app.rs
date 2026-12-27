@@ -70,6 +70,8 @@ pub enum Tick {
     Calendars,
     Github,
     Limits,
+    /// Ask the user's own command.
+    Board,
     Agents,
     /// Is there a new version?
     Update,
@@ -214,6 +216,8 @@ pub struct App {
     /// Apps being started, how many windows each had before, and how many hops are left.
     starting: Vec<(String, usize, u32)>,
     pub switch_all: Vec<isize>,
+    /// Windows in the order they were last used, the newest first.
+    pub used_windows: Vec<isize>,
     // What was copied; see `clips`.
     pub pasting: Option<crate::clips::Pasting>,
     pub flight: Option<crate::clips::Flight>,
@@ -319,6 +323,7 @@ impl App {
             tray_click: None,
             starting: vec![],
             switch_all: vec![],
+            used_windows: vec![],
             pasting: None,
             flight: None,
             shots: Default::default(),
@@ -351,7 +356,7 @@ impl App {
         a.wallpaper();
         a.power();
         let now = Instant::now();
-        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
+        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Board, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
         a.arrived();
@@ -676,6 +681,14 @@ impl App {
                 jobs::limits(&self.link, &self.st.cfg.ai);
                 self.after(Tick::Limits, if self.st.cfg.bar.order.contains(&Island::Ai) { 60_000 } else { 600_000 });
             }
+            Tick::Board => {
+                let cfg = &self.st.cfg.board;
+                if !cfg.command.is_empty() {
+                    let ms = cfg.minutes as u64 * 60_000;
+                    jobs::board(&self.link, cfg);
+                    self.after(Tick::Board, ms);
+                }
+            }
             Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
                 let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));
                 if now != self.agents_at {
@@ -905,6 +918,11 @@ impl App {
         if self.screens.iter().any(|s| s.input == h) || h == 0 {
             return;
         }
+        if self.used_windows.first() != Some(&h) {
+            self.used_windows.retain(|x| *x != h);
+            self.used_windows.insert(0, h);
+            self.used_windows.truncate(200);
+        }
         if self.st.active != h {
             self.screen_time();
             self.st.active = h;
@@ -1128,6 +1146,17 @@ impl App {
                     self.dirty |= topic::LIMITS;
                 }
                 self.limits();
+            }
+            Msg::Board(b) => {
+                // Settings may have changed while it was at work.
+                if st.cfg.board.command.is_empty() {
+                    return;
+                }
+                st.boards_late = b.is_none();
+                if let Some(b) = b {
+                    st.boards = Some((b, util::local_now()));
+                }
+                self.dirty |= topic::BOARD;
             }
             Msg::Release(a) => self.newest(a),
             Msg::Fetched(v) => {
@@ -1743,6 +1772,7 @@ impl App {
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
+            What::Widget(Island::Pill | Island::Health) => self.later(Tick::Board, 0),
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;
                 self.screen_time();
@@ -2179,6 +2209,10 @@ impl App {
         }
         if was.ai != now.ai {
             self.after(Tick::Limits, 0);
+        }
+        if was.board != now.board {
+            (self.st.boards, self.st.boards_late) = (None, false);
+            self.later(Tick::Board, 0);
         }
         if now.general.updates && !was.general.updates {
             self.look_for_update();

@@ -106,7 +106,7 @@ fn run(trial: bool) {
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |p| {
         let text = format!("{} {}\n{p}\n{}\n", smooth_core::APP, env!("CARGO_PKG_VERSION"), std::backtrace::Backtrace::force_capture());
-        let _ = std::fs::write(util::data_dir().join("crash.txt"), text);
+        let _ = smooth_core::store::keep_crash(&util::data_dir().join("crashes"), &smooth_core::date::stamp(util::local_now()), &text, 10);
         before(p);
     }));
     match std::panic::catch_unwind(|| app::start(how)) {

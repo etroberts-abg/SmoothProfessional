@@ -40,6 +40,14 @@ pub fn run(args: &[String]) -> Result<()> {
         gfx.shared.set_locale(smooth_core::i18n::tag());
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
+        // `board=file.json`: with what a command of one's own printed.
+        if let Some(b) = val("board").and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| smooth_core::board::read(&t)) {
+            st.boards = Some((b, st.now));
+            st.cfg.bar.order = vec![Island::Health, Island::Memory, Island::Cpu, Island::Status, Island::Pill, Island::Apps];
+            (st.track, st.code) = (None, None);
+            st.events.clear();
+            st.own.clear();
+        }
         let name = args.first().map_or("bar", |s| s.as_str());
         if name == "layers" {
             let dir = std::path::PathBuf::from(args.get(1).map_or(".", |s| s.as_str()));

@@ -105,6 +105,8 @@ pub enum Island {
     Wallpaper,
     Tray,
     ShowDesktop,
+    /// How the things the user looks after are doing.
+    Health,
 }
 
 impl Island {
@@ -122,6 +124,7 @@ impl Island {
         Island::Wallpaper,
         Island::Tray,
         Island::ShowDesktop,
+        Island::Health,
     ];
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
@@ -142,6 +145,7 @@ pub struct Config {
     pub games: Games,
     pub feeds: Feeds,
     pub ai: Ai,
+    pub board: BoardCfg,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -302,6 +306,22 @@ pub struct Ai {
     pub accounts: BTreeMap<String, Seat>,
 }
 
+/// A program of the user's own that tells what the pill says at rest and what the health island shows. See `board`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BoardCfg {
+    /// The program and what it is given. Empty: the pill greets instead.
+    pub command: Vec<String>,
+    /// How often it is asked.
+    pub minutes: u32,
+}
+
+impl Default for BoardCfg {
+    fn default() -> Self {
+        Self { command: vec![], minutes: 5 }
+    }
+}
+
 impl Default for General {
     fn default() -> Self {
         Self {
@@ -435,6 +455,7 @@ impl Config {
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
+            board: section(&t, "board"),
         };
         c.repair();
         c
@@ -462,6 +483,7 @@ impl Config {
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
+        self.board.minutes = self.board.minutes.clamp(1, 1440);
     }
     pub fn load(path: &Path) -> Config {
         let Some(t) = crate::store::read(path) else { return Config::default() };
@@ -500,6 +522,8 @@ mod tests {
         c.bar.floating_panels = true;
         assert!(!c.bar.order.contains(&Island::ShowDesktop));
         c.bar.order.push(Island::ShowDesktop);
+        c.bar.order.push(Island::Health);
+        c.board.command = vec!["C:\\a b\\python.exe".into(), "-I".into()];
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
 

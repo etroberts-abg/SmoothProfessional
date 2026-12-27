@@ -2,6 +2,7 @@
 use super::bar::*;
 use crate::state::*;
 use crate::ui::*;
+use smooth_core::board::{Board, Row};
 use smooth_core::config::{Count, Island, Seat};
 use smooth_core::date::{Date, DAY};
 use smooth_core::i18n::{capital, plural, span, tr, weekday, weekday_short};
@@ -13,6 +14,8 @@ use smooth_platform::wins::Win;
 const PAD: f32 = 18.0;
 const TOP: usize = 6;
 const TRANSPORT: f32 = 44.0;
+/// What the panel of the pill at rest is called.
+pub const WORK: &str = "Work";
 /// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 
@@ -34,6 +37,10 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Github => (400.0, 260.0),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
+            Island::Pill | Island::Health => {
+                let list = board(st, *i).map_or(120.0, board_height);
+                (if *i == Island::Pill { 456.0 } else { 380.0 }, (PAD * 2.0 + 34.0 + list + 44.0).min(max).min(680.0))
+            }
             Island::Apps => {
                 let n = st.tasks_on(ctx.monitor).len().saturating_sub(ctx.apps).max(1);
                 (n.min(5) as f32 * 84.0 + 24.0, (n.div_ceil(5) as f32 * 86.0 + 24.0).min(max))
@@ -131,6 +138,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
             ui.button(a.cut_top(34.0), None, tr("Free up space"), Kind::Normal, Act::Url("ms-settings:storagesense".into()));
         }
         Island::Ai => limits(ui, a),
+        Island::Pill | Island::Health => boards(ui, a, i),
         Island::Github => github(ui, a),
         Island::ScreenTime => screen(ui, a),
         Island::Wallpaper => {
@@ -356,6 +364,83 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     }
 }
 
+const SECTION: f32 = 32.0;
+const GAP: f32 = 10.0;
+
+fn board(st: &State, i: Island) -> Option<&Board> {
+    let b = &st.boards.as_ref()?.0;
+    Some(if i == Island::Health { &b.health } else { &b.work })
+}
+fn row_height(r: &Row) -> f32 {
+    if r.sub.is_empty() {
+        34.0
+    } else {
+        48.0
+    }
+}
+fn board_height(b: &Board) -> f32 {
+    let head = |title: &str| if title.is_empty() { 0.0 } else { SECTION };
+    b.sections.iter().map(|s| head(&s.title) + s.rows.iter().map(row_height).sum::<f32>() + GAP).sum()
+}
+
+/// What the user's own command told.
+fn boards(ui: &mut Ui, mut a: Rect, i: Island) {
+    let st = ui.st;
+    let name = if i == Island::Pill { WORK } else { super::settings::island_name(i) };
+    let when = match &st.boards {
+        _ if st.boards_late => "The command did not answer".to_string(),
+        Some((_, at)) => st.clock(smooth_core::date::minutes(*at)),
+        None => String::new(),
+    };
+    title(ui, &mut a, name, &when);
+    a.cut_top(4.0);
+    let foot = a.cut_bottom(34.0);
+    a.cut_bottom(10.0);
+    let mut links: Vec<(String, Act)> = board(st, i).into_iter().flat_map(|b| &b.links).map(|l| (l.label.clone(), Act::Url(l.open.clone()))).collect();
+    if i == Island::Pill {
+        links.push((tr("Home").into(), Act::Open(What::Home)));
+    }
+    if !links.is_empty() {
+        for (r, (label, act)) in foot.columns(links.len(), 8.0).into_iter().zip(links) {
+            ui.button(r, None, &label, Kind::Normal, act);
+        }
+    }
+    match board(st, i) {
+        Some(b) => ui.out.body = Some((a, board_height(b))),
+        None if st.cfg.board.command.is_empty() => ui.empty(a, g::SHIELD, "Not set up", "Name a command under [board] in config.toml"),
+        None => ui.empty(a, g::SHIELD, "Checking", ""),
+    }
+}
+fn board_rows(ui: &mut Ui, mut a: Rect, b: &Board) {
+    let c = ui.c;
+    for s in &b.sections {
+        if !s.title.is_empty() {
+            let mut h = a.cut_top(SECTION);
+            let w = ui.p.measure(&s.title, 12.5, 600) + 10.0;
+            ui.text(&s.title, h.cut_left(w), 12.5, 600, c.text);
+            ui.text(&s.note, h, 12.0, 400, c.faint);
+        }
+        for r in &s.rows {
+            let q = a.cut_top(row_height(r));
+            if !r.open.is_empty() {
+                ui.spot(q, &r.text, 12.0, Act::Url(r.open.clone())).detail = format!("{} {}", r.side, r.sub);
+            }
+            let mut t = q.inset(8.0, 6.0);
+            let dot = t.cut_left(16.0);
+            ui.p.circle(dot.x + 4.0, t.y + 10.0, 3.5, level_shade(&c, r.level));
+            let mut line = t.cut_top(20.0);
+            let w = ui.p.measure(&r.side, 12.0, 600) + 4.0;
+            ui.right(&r.side, line.cut_right(w), 12.0, 600, c.dim);
+            line.cut_right(10.0);
+            ui.text(&r.text, line, 13.0, 600, c.text);
+            if !r.sub.is_empty() {
+                ui.text(&r.sub, t.cut_top(16.0), 12.0, 400, c.dim);
+            }
+        }
+        a.cut_top(GAP);
+    }
+}
+
 fn github(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let user = &st.cfg.feeds.github;
@@ -523,6 +608,12 @@ pub fn body(ui: &mut Ui, w: &What) {
         for p in &all {
             let r = a.cut_top(plan_height(p, utc(st)));
             plan(ui, rect(r.x, r.y, r.w, r.h - 10.0), p);
+        }
+        return;
+    }
+    if let What::Widget(i @ (Island::Pill | Island::Health)) = w {
+        if let Some(b) = board(st, *i) {
+            board_rows(ui, a, b);
         }
         return;
     }

@@ -113,12 +113,30 @@ impl ScreenTime {
     }
 }
 
+/// Writes down what went wrong, next to the earlier times. Only the newest `keep` stay.
+pub fn keep_crash(dir: &Path, stamp: &str, text: &str, keep: usize) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    // Two threads can fail in the same second.
+    let free = |n: usize| dir.join(if n == 0 { format!("crash {stamp}.txt") } else { format!("crash {stamp} {n}.txt") });
+    let path = (0..100).map(free).find(|p| !p.exists()).unwrap_or_else(|| free(0));
+    std::fs::write(path, text)?;
+    let ours = |p: &std::path::PathBuf| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("crash ") && n.ends_with(".txt"));
+    let mut all: Vec<_> = std::fs::read_dir(dir)?.flatten().map(|e| e.path()).filter(ours).collect();
+    // The names begin with the time.
+    all.sort();
+    for old in &all[..all.len().saturating_sub(keep)] {
+        let _ = std::fs::remove_file(old);
+    }
+    Ok(())
+}
+
 /// Smooth is removed and the settings stay: what nobody would miss goes, copies of what is elsewhere and notes of the program to itself.
 pub fn forget(dir: &Path) {
     for f in ["claude.json", "crash.txt", "update.json", "timer.json"] {
         let _ = std::fs::remove_file(dir.join(f));
     }
     let _ = std::fs::remove_dir_all(dir.join("calendars"));
+    let _ = std::fs::remove_dir_all(dir.join("crashes"));
     // Only goes if nothing is left in it.
     let _ = std::fs::remove_dir(dir);
 }
@@ -132,6 +150,22 @@ mod tests {
         assert_eq!((t.now(1002), t.now(990), t.now(1090)), (Some(88_000), Some(90_000), None));
         assert_eq!(KeptTimer { paused: true, ..t }.now(5000), Some(90_000));
         assert_eq!(KeptTimer::default().now(0), None);
+    }
+    #[test]
+    fn the_last_crashes_are_kept() {
+        let dir = std::env::temp_dir().join(format!("smooth-crashes-{}", std::process::id()));
+        for day in 10..14 {
+            keep_crash(&dir, &format!("2026-12-{day} 080000"), "x", 3).unwrap();
+        }
+        keep_crash(&dir, "2026-12-13 080000", "y", 3).unwrap();
+        std::fs::write(dir.join("other.txt"), "x").unwrap();
+        keep_crash(&dir, "2026-12-14 080000", "z", 3).unwrap();
+        let mut left: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect();
+        left.sort();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(left.len(), 4);
+        assert!(left.contains(&"crash 2026-12-14 080000.txt".to_string()) && left.contains(&"other.txt".to_string()));
+        assert!(!left.iter().any(|n| n.contains("12-10") || n.contains("12-11")));
     }
     #[test]
     fn forgets_only_what_is_not_the_users() {

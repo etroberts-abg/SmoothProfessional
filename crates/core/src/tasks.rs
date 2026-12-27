@@ -162,8 +162,23 @@ pub fn own_shortcut<'a>(aumid: &str, shortcuts: &'a [Shortcut], apps: &[(&str, &
     (s.program.is_empty() && !s.file.is_empty() && !apps.iter().any(|a| a.0.eq_ignore_ascii_case(aumid))).then_some(&s.file)
 }
 
+/// The windows for Alt+Tab, the one used last first. `front` is what lies in front of what, `used` what was used when:
+/// a window that is always on top is not the last one used. Those never used keep their places, after the others.
+pub fn by_use(front: &[isize], used: &[isize]) -> Vec<isize> {
+    let mut v = front.to_vec();
+    v.sort_by_key(|w| used.iter().position(|u| u == w).unwrap_or(usize::MAX));
+    v
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_window_on_top_is_not_the_last_one_used() {
+        // 9 stays on top; 1 is in use, 2 was before it.
+        assert_eq!(super::by_use(&[9, 1, 2, 3, 4], &[1, 2, 9]), [1, 2, 9, 3, 4]);
+        assert_eq!(super::by_use(&[1, 2], &[7, 2]), [2, 1]);
+        assert_eq!(super::by_use(&[3, 1], &[]), [3, 1]);
+    }
     use super::*;
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()

@@ -46,6 +46,8 @@ struct Owner {
 #[derive(Default)]
 pub struct Lister {
     owners: RefCell<HashMap<isize, Owner>>,
+    /// Windows whose request to be left out is out of date.
+    stale: RefCell<HashSet<isize>>,
 }
 
 fn class(h: HWND) -> String {
@@ -89,12 +91,30 @@ fn on_taskbar(h: HWND) -> bool {
         if !forced && (ex.contains(WS_EX_TOOLWINDOW) || ex.contains(WS_EX_NOACTIVATE) || GetWindow(h, GW_OWNER).is_ok_and(|o| !o.is_invalid())) {
             return false;
         }
-        // Apps may ask the taskbar to leave a window out.
-        if !GetPropW(h, w!("ITaskList_Deleted")).is_invalid() || cloaked(h) {
+        if cloaked(h) {
             return false;
         }
         !matches!(class(h).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
     }
+}
+
+/// Apps may ask the taskbar to leave a window out, and take that back later. The second part fails while there is no taskbar
+/// that listens, and then the mark stays on a window that is in use.
+fn left_out(h: HWND) -> bool {
+    unsafe { !GetPropW(h, w!("ITaskList_Deleted")).is_invalid() }
+}
+/// An ordinary window that somebody can see and use, whatever its mark says.
+fn in_use(h: HWND) -> bool {
+    unsafe {
+        let style = WINDOW_STYLE(GetWindowLongW(h, GWL_STYLE) as u32);
+        let mut r = RECT::default();
+        !IsIconic(h).as_bool() && style.contains(WS_SYSMENU | WS_MINIMIZEBOX) && GetWindowRect(h, &mut r).is_ok() && r.right - r.left > 1 && r.bottom - r.top > 1
+    }
+}
+/// Whether to believe the mark. One that was seen on a window in use is out of date and stays so while the window is
+/// minimised; one that came with minimising is meant.
+fn believed(marked: bool, in_use: bool, was_stale: bool) -> bool {
+    marked && !in_use && !was_stale
 }
 
 fn window_aumid(h: HWND) -> Option<String> {
@@ -140,9 +160,20 @@ impl Lister {
             let _ = EnumWindows(Some(add), LPARAM(&mut all as *mut _ as isize));
         }
         let mut owners = self.owners.borrow_mut();
+        let mut stale = self.stale.borrow_mut();
         let out: Vec<Win> = all
             .into_iter()
             .filter(|h| on_taskbar(*h))
+            .filter(|h| {
+                let marked = left_out(*h);
+                let shown = !believed(marked, marked && in_use(*h), stale.contains(&id(*h)));
+                if marked && shown {
+                    stale.insert(id(*h));
+                } else {
+                    stale.remove(&id(*h));
+                }
+                shown
+            })
             .filter_map(|h| {
                 let t = title(id(h));
                 if t.is_empty() {
@@ -155,6 +186,7 @@ impl Lister {
             .collect();
         let live: std::collections::HashSet<isize> = out.iter().map(|w| w.hwnd).collect();
         owners.retain(|h, _| live.contains(h));
+        stale.retain(|h| live.contains(h));
         out
     }
 }
@@ -773,6 +805,14 @@ pub fn describe(exe: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_old_wish_to_be_left_out_is_not_believed() {
+        assert!(!believed(false, false, false), "no mark");
+        assert!(believed(true, false, false), "went to the tray");
+        assert!(!believed(true, true, false), "in use");
+        assert!(!believed(true, false, true), "was in use, now minimised");
+    }
 
     #[test]
     fn a_window_shows_the_icon_it_was_given() {

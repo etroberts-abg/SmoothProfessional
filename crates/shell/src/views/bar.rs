@@ -4,6 +4,7 @@ use crate::ui::*;
 use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
+use smooth_core::board::Level;
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
 use smooth_core::date::{countdown, minutes, Date};
@@ -102,6 +103,8 @@ fn detail(st: &State, i: Island) -> String {
             what + &all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
+        Island::Health => st.health().1.into(),
+        Island::Pill if st.pill() == Pill::Idle => st.work().map_or(String::new(), |b| b.label.clone()),
         _ => String::new(),
     }
 }
@@ -129,6 +132,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
             Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
+            Pill::Idle if st.work().is_some() => (super::widgets::WORK.into(), Act::Toggle(What::Widget(i))),
             _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
         Island::Memory => w("Memory"),
@@ -139,6 +143,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
+        Island::Health => Some((super::settings::island_name(i).into(), Act::Toggle(What::Widget(i)))),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
         Island::Status | Island::Apps | Island::Tray => None,
     }
@@ -152,6 +157,14 @@ fn on_bar(st: &State) -> impl Iterator<Item = (&smooth_core::usage::Plan, smooth
 
 pub fn percent(v: f32) -> String {
     smooth_core::i18n::percent((v.clamp(0.0, 1.0) * 100.0).round() as u32)
+}
+pub fn level_shade(c: &Palette, l: Level) -> Color {
+    match l {
+        Level::Good => c.good,
+        Level::Warn => c.warn,
+        Level::Bad => c.bad,
+        Level::None => c.faint,
+    }
 }
 pub fn load_color(c: &Palette, v: f32) -> Color {
     if v > 0.92 {
@@ -428,6 +441,12 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.gap(5.0);
             f.text(&span(st.screen.total(day)), 13.0, 600, c.text);
         }
+        Island::Health => {
+            let (level, says) = st.health();
+            f.icon(g::SHIELD, 15.0, level_shade(&c, level));
+            f.gap(7.0);
+            f.text(says, 13.0, 600, if level == Level::None { c.dim } else { c.text });
+        }
         Island::Wallpaper => {
             f.x = 5.0;
             f.add(74.0, |ui, r| {
@@ -557,9 +576,11 @@ fn pill(f: &mut Flow, st: &State) {
     match st.pill() {
         Pill::Idle => {
             f.gap(18.0);
-            f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, c.accent));
+            let work = st.work();
+            let dot = work.map_or(c.accent, |b| level_shade(&c, b.level));
+            f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, dot));
             f.gap(9.0);
-            f.text(&greeting(st), 13.5, 600, c.text);
+            f.text(&work.map_or_else(|| greeting(st), |b| b.label.clone()), 13.5, 600, c.text);
             f.gap(20.0);
         }
         Pill::Agents => {

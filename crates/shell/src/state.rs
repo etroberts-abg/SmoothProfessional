@@ -407,6 +407,10 @@ pub struct State {
     pub screen: ScreenTime,
     pub accounts: Vec<Plan>,
     pub found: crate::jobs::Found,
+    /// What the user's own command told last, and when that was, in local time.
+    pub boards: Option<(smooth_core::board::Boards, i64)>,
+    /// It did not answer the last time.
+    pub boards_late: bool,
     pub github: Vec<(Date, u8, u32)>,
     pub update: Update,
     pub wallpaper: Option<Rc<Bitmap>>,
@@ -492,6 +496,8 @@ impl State {
             screen: Default::default(),
             accounts: vec![],
             found: Default::default(),
+            boards: None,
+            boards_late: false,
             github: vec![],
             update: Update::default(),
             wallpaper: None,
@@ -616,6 +622,20 @@ impl State {
             Pill::Media
         } else {
             Pill::Idle
+        }
+    }
+    /// What the pill says at rest, if the user has a command for that. Until it answers there is only the greeting.
+    pub fn work(&self) -> Option<&smooth_core::board::Board> {
+        self.boards.as_ref().map(|b| &b.0.work).filter(|b| !b.label.is_empty())
+    }
+    /// How things are, in a word or two.
+    pub fn health(&self) -> (smooth_core::board::Level, &str) {
+        use smooth_core::board::Level;
+        match &self.boards {
+            _ if self.boards_late => (Level::Warn, "No answer"),
+            Some((b, _)) if !b.health.label.is_empty() => (b.health.level, &b.health.label),
+            None if !self.cfg.board.command.is_empty() => (Level::None, "Checking"),
+            _ => (Level::None, "Not set up"),
         }
     }
     /// T3 Code, if it is installed.

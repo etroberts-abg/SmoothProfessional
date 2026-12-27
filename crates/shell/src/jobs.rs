@@ -56,6 +56,8 @@ pub enum Msg {
     Events(Vec<Event>),
     Github(Vec<(Date, u8, u32)>),
     Limits(Vec<Plan>, Found),
+    /// What the user's own command told, or nothing when it did not answer.
+    Board(Option<smooth_core::board::Boards>),
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
     Fetched(f32),
@@ -404,6 +406,47 @@ pub fn agents(link: &Link) {
         link.send(Msg::Agents(rows.map(|r| smooth_core::agents::agents(&r))));
     });
 }
+/// Asks the user's own command for the boards. Never twice at once.
+pub fn board(link: &Link, cfg: &smooth_core::config::BoardCfg) {
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    let Some((exe, args)) = cfg.command.split_first() else { return };
+    if BUSY.swap(true, SeqCst) {
+        return;
+    }
+    let (link, exe, args) = (link.clone(), exe.clone(), args.to_vec());
+    thread("board", move || {
+        let said = answer(&exe, &args, Duration::from_secs(60));
+        BUSY.store(false, SeqCst);
+        link.send(Msg::Board(said.and_then(|t| smooth_core::board::read(&t))));
+    });
+}
+/// What a program prints, without a window of its own. Ended when it takes longer than `most`.
+fn answer(exe: &str, args: &[String], most: Duration) -> Option<String> {
+    use std::io::Read;
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    const NO_WINDOW: u32 = 0x0800_0000;
+    let mut c = Command::new(exe);
+    c.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(NO_WINDOW);
+    let mut p = c.spawn().ok()?;
+    let out = p.stdout.take();
+    let (tx, rx) = channel();
+    // It has to be read while the program runs, or a long answer would wait for ever.
+    thread("answer", move || {
+        let mut b = vec![];
+        if let Some(out) = out {
+            let _ = out.take(1 << 20).read_to_end(&mut b);
+        }
+        let _ = tx.send(b);
+    });
+    let said = rx.recv_timeout(most).ok();
+    if said.is_none() {
+        let _ = p.kill();
+    }
+    let well = p.wait().ok()?.success();
+    said.filter(|_| well).map(|b| String::from_utf8_lossy(&b).into_owned())
+}
+
 /// Reads the limits the tools left on this computer, and whatever else the settings name.
 pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
     let (link, cfg) = (link.clone(), cfg.clone());
