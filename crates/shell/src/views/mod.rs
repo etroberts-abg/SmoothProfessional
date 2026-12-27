@@ -66,7 +66,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Menu(Menu::Uninstall(id)) => menu::question(st, id),
         What::Menu(_) => tr("Menu").into(),
         What::Tip(t) => t.clone(),
-        What::Widget(smooth_core::config::Island::Pill) => widgets::WORK.into(),
+        What::Widget(i @ (smooth_core::config::Island::Pill | smooth_core::config::Island::Health)) => widgets::board_name(st, *i),
         What::Island(i) | What::Widget(i) => settings::island_name(*i).into(),
     }
 }
