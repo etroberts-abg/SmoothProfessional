@@ -15,7 +15,7 @@ const PAD: f32 = 18.0;
 const TOP: usize = 6;
 const TRANSPORT: f32 = 44.0;
 /// What the panel of the pill at rest is called.
-pub const WORK: &str = "Work";
+const WORK: &str = "Work";
 /// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 
@@ -371,6 +371,14 @@ fn board(st: &State, i: Island) -> Option<&Board> {
     let b = &st.boards.as_ref()?.0;
     Some(if i == Island::Health { &b.health } else { &b.work })
 }
+/// What the panel of a board is called.
+pub fn board_name(st: &State, i: Island) -> String {
+    match board(st, i) {
+        Some(b) if !b.title.is_empty() => b.title.clone(),
+        _ if i == Island::Pill => WORK.into(),
+        _ => super::settings::island_name(i).into(),
+    }
+}
 fn row_height(r: &Row) -> f32 {
     if r.sub.is_empty() {
         34.0
@@ -386,7 +394,7 @@ fn board_height(b: &Board) -> f32 {
 /// What the user's own command told.
 fn boards(ui: &mut Ui, mut a: Rect, i: Island) {
     let st = ui.st;
-    let name = if i == Island::Pill { WORK } else { super::settings::island_name(i) };
+    let name = &board_name(st, i);
     let when = match &st.boards {
         _ if st.boards_late => "No response".to_string(),
         Some((_, at)) => st.clock(smooth_core::date::minutes(*at)),
