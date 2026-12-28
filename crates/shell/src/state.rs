@@ -266,7 +266,7 @@ impl Timer {
     }
 }
 
-/// Something the pill says for a few seconds.
+/// Something the bar says for a few seconds, in an island of its own.
 #[derive(Clone, Debug)]
 pub struct Toast {
     pub note: os::notify::Note,
@@ -335,7 +335,6 @@ pub enum Pill {
     /// Agents that wait or work, when there is nothing else to tell.
     Agents,
     Volume,
-    Toast,
     Shot,
     Code,
     Timer,
@@ -597,17 +596,16 @@ impl State {
             own
         }
     }
+    /// Is there a notification to show?
+    pub fn news(&self) -> bool {
+        self.toast.as_ref().is_some_and(|t| t.until > Instant::now())
+    }
     pub fn pill(&self) -> Pill {
         let now = Instant::now();
-        let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
-        let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
         if self.volume_until.is_some_and(|t| t > now) {
             Pill::Volume
-        } else if shot.is_some() && shot > toast {
-            // Of these two whichever came last.
+        } else if self.shot.is_some_and(|s| s.until > now) {
             Pill::Shot
-        } else if toast.is_some() {
-            Pill::Toast
         } else if self.code.as_ref().is_some_and(|c| c.until > now) {
             Pill::Code
         } else if self.timer.is_some() {

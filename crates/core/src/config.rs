@@ -107,6 +107,8 @@ pub enum Island {
     ShowDesktop,
     /// How the things the user looks after are doing.
     Health,
+    /// A notification, for as long as it is shown. It comes and goes by itself and is never part of the order.
+    News,
 }
 
 impl Island {
@@ -125,10 +127,11 @@ impl Island {
         Island::Tray,
         Island::ShowDesktop,
         Island::Health,
+        Island::News,
     ];
-    /// The pill and the apps are the bar itself; the rest can be switched off.
+    /// The pill and the apps are the bar itself, and notifications come by themselves; the rest can be switched off.
     pub fn fixed(self) -> bool {
-        matches!(self, Island::Pill | Island::Apps | Island::Status)
+        matches!(self, Island::Pill | Island::Apps | Island::Status | Island::News)
     }
 }
 
@@ -470,7 +473,7 @@ impl Config {
             self.general.language = crate::i18n::AUTO.into();
         }
         let mut seen = std::collections::HashSet::new();
-        self.bar.order.retain(|i| seen.insert(*i));
+        self.bar.order.retain(|i| *i != Island::News && seen.insert(*i));
         for (must, at) in [(Island::Pill, self.bar.order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX)] {
             if !self.bar.order.contains(&must) {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
@@ -555,11 +558,12 @@ mod tests {
     }
     #[test]
     fn one_bad_value_costs_one_value() {
-        let c = Config::parse("[look]\ntint = \"lots\"\nglass = \"solid\"\n[general]\nname = \"Ola\"\nsize = \"gigantic\"\n[bar]\norder = [\"cpu\", \"cpu\"]\n");
+        let c = Config::parse("[look]\ntint = \"lots\"\nglass = \"solid\"\n[general]\nname = \"Ola\"\nsize = \"gigantic\"\n[bar]\norder = [\"cpu\", \"news\", \"cpu\"]\n");
         assert_eq!((c.look.glass, c.look.tint, c.general.name.as_str(), c.general.size), (Glass::Solid, 0.62, "Ola", Size::Normal));
         for must in [Island::Pill, Island::Apps, Island::Status] {
             assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
         }
+        assert!(!c.bar.order.contains(&Island::News), "it comes by itself");
         assert_eq!(Config::parse("not toml ["), Config::default());
     }
     #[test]

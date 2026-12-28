@@ -49,6 +49,13 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         }
         room
     });
+    if st.news() {
+        let v = announce(st, sh, ctx, placed.clone(), corner.map(|c| c.x - GAP));
+        // An open panel is more important.
+        if grown.is_none_or(|(i, _)| v.iter().any(|p| p.kind == i)) {
+            placed = v;
+        }
+    }
     if let Some((i, s)) = grown {
         // A panel stays over its island, and one from the side opens away from the pill.
         let at = order.iter().position(|o| *o == i).unwrap_or(mid);
@@ -67,8 +74,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         let rest = if p.kind == Island::Pill { bar::PILL_H } else { bar::H };
         let h = match grown {
             Some((i, s)) if i == p.kind => s.1,
-            _ if p.kind == Island::Pill => bar::pill_height(st),
-            _ => bar::H,
+            _ => bar::height(p.kind),
         };
         // Panels grow away from the edge.
         (p.kind, rect(p.x, if bottom { line + rest / 2.0 - h } else { line - rest / 2.0 }, p.w, h))
@@ -76,10 +82,49 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     placed.into_iter().map(place).collect()
 }
 
-/// Keep the whole row clear, even when a notification makes the pill taller.
+/// A notification comes in between the last two islands. Those before it stay where they are as long as
+/// there is room to the right; then the row moves over, and only then the outermost widgets leave.
+/// `corner`: where the row has to end when the button for the desktop stands apart, as the last island.
+fn announce(st: &State, sh: &Shared, ctx: &mut Ctx, mut v: Vec<Placed<Island>>, corner: Option<f32>) -> Vec<Placed<Island>> {
+    let end = corner.unwrap_or(ctx.w - MARGIN);
+    let mut at = if corner.is_some() { v.len() } else { v.len().saturating_sub(1) };
+    v.insert(at, Placed { kind: Island::News, x: 0.0, w: bar::size(st, sh, *ctx, Island::News).0 });
+    let width = |v: &[Placed<Island>]| v.iter().map(|p| p.w + GAP).sum::<f32>() - GAP;
+    while width(&v) > end - MARGIN {
+        // Its neighbours stay.
+        if let Some(out) = v[..at.saturating_sub(1)].iter().position(|p| !p.kind.fixed()) {
+            v.remove(out);
+            at -= 1;
+            continue;
+        }
+        let over = width(&v) - (end - MARGIN);
+        if let Some(apps) = v.iter().position(|p| p.kind == Island::Apps) {
+            ctx.apps = fit_apps(st.tasks_on(ctx.monitor).len(), bar::SLOT, 10.0 + bar::SLOT, v[apps].w - over);
+            v[apps].w = bar::size(st, sh, *ctx, Island::Apps).0;
+        }
+        // On a very narrow screen it takes the place of the pill.
+        if let Some(pill) = v.iter().position(|p| p.kind == Island::Pill).filter(|_| width(&v) > end - MARGIN) {
+            v.remove(pill);
+            at -= (pill < at) as usize;
+        }
+        break;
+    }
+    let before = v[..at].iter().map(|p| p.w + GAP).sum::<f32>();
+    let stay = at.checked_sub(1).map_or(MARGIN, |i| v[i].x + v[i].w + GAP - before);
+    let mut x = stay.min((end - width(&v)).floor()).max(MARGIN);
+    for p in &mut v {
+        p.x = x;
+        x += p.w + GAP;
+    }
+    v
+}
+
+/// Keep the whole row clear, even while a taller notification is part of it.
 pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
     let gap = if st.cfg.bar.magnify { 16.0 } else { 10.0 };
-    let inset = MARGIN + bar::pill_height(st) + gap;
+    // Everything stands on the same line, and a notification reaches further from the edge.
+    let tall = if st.news() { (bar::PILL_H - bar::H) / 2.0 + bar::NEWS_H } else { bar::PILL_H };
+    let inset = MARGIN + tall + gap;
     let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
     let h = size.1.min((ctx.h - inset - MARGIN).max(1.0));
     let x = (from.cx() - w / 2.0).clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
@@ -114,6 +159,7 @@ pub fn middle(ctx: Ctx, s: (f32, f32)) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::{To, Toast};
     use smooth_compose::Gfx;
     fn screen(w: f32, h: f32) -> (Ctx, State) {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
@@ -167,11 +213,49 @@ mod tests {
             }
         }
     }
+    fn told() -> Toast {
+        let (app, title, body) = ("Mail".into(), "Ada".into(), "The tide table is on the desk, next to both sets of keys".into());
+        let note = smooth_platform::notify::Note { id: 1, app, aumid: String::new(), title, body, at: 0, face: None, link: None };
+        Toast { note, until: std::time::Instant::now() + std::time::Duration::from_secs(600), to: To::Sender }
+    }
+    #[test]
+    fn a_notification_comes_between_the_last_two() {
+        let sh = shared();
+        let kinds = |v: &[(Island, Rect)]| v.iter().map(|i| i.0).collect::<Vec<_>>();
+        let order = vec![Island::ShowDesktop, Island::Health, Island::Memory, Island::Cpu, Island::Ai, Island::Apps, Island::Pill, Island::Status];
+        for w in [2560.0, 1920.0, 1366.0, 1080.0, 800.0] {
+            let (mut ctx, mut st) = screen(w, 900.0);
+            st.cfg.bar.order = order.clone();
+            let before = islands(&st, &sh, &mut ctx, None);
+            st.toast = Some(told());
+            let v = islands(&st, &sh, &mut ctx, None);
+            let all = kinds(&v);
+            assert_eq!(all[all.len() - 2..], [Island::News, Island::Status], "on {w}");
+            assert!(w < 1000.0 || all[all.len() - 3] == Island::Pill, "on {w}");
+            assert!(all.contains(&Island::Apps), "on {w}");
+            assert!(v.windows(2).all(|p| (p[1].1.x - p[0].1.right() - GAP).abs() < 1e-3), "{v:?} on {w}");
+            assert!(v[0].1.x >= MARGIN && v[v.len() - 1].1.right() <= w - MARGIN, "{v:?} on {w}");
+            let of = |v: &[(Island, Rect)], i| v.iter().find(|p| p.0 == i).unwrap().1;
+            assert_eq!(of(&v, Island::News).bottom(), of(&v, Island::Status).bottom());
+            if w > 2000.0 {
+                assert_eq!(v[..7], before[..7], "with room to the right only the last one moves");
+            }
+            st.toast = None;
+            assert_eq!(islands(&st, &sh, &mut ctx, None), before, "and then all is as it was");
+        }
+        // The button in the corner is the last island.
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        st.cfg.bar.order.push(Island::ShowDesktop);
+        st.toast = Some(told());
+        let all = kinds(&islands(&st, &sh, &mut ctx, None));
+        assert_eq!(all[all.len() - 2..], [Island::News, Island::ShowDesktop]);
+    }
     #[test]
     fn popovers_clear_the_bar_on_both_edges() {
         let sh = shared();
-        for (w, h) in [(1920.0, 1080.0), (1366.0, 768.0), (800.0, 600.0), (540.0, 960.0)] {
+        for (w, h, toast) in [(1920.0, 1080.0, None), (1920.0, 1080.0, Some(told())), (1366.0, 768.0, None), (800.0, 600.0, None), (540.0, 960.0, None)] {
             let (mut ctx, mut st) = screen(w, h);
+            st.toast = toast;
             for edge in [Edge::Bottom, Edge::Top] {
                 st.cfg.bar.edge = edge;
                 let row = islands(&st, &sh, &mut ctx, None);
@@ -231,8 +315,8 @@ mod tests {
     fn a_full_bar_gives_up_widgets_before_apps() {
         let sh = shared();
         let mut st = screen(0.0, 0.0).1;
-        // One that may stand apart from the row has a test of its own.
-        st.cfg.bar.order = Island::ALL.iter().copied().filter(|i| *i != Island::ShowDesktop).collect();
+        // What may stand apart from the row and what comes by itself have tests of their own.
+        st.cfg.bar.order = Island::ALL.iter().copied().filter(|i| !matches!(i, Island::ShowDesktop | Island::News)).collect();
         for w in [1920.0, 1366.0, 1080.0, 800.0] {
             let mut ctx = screen(w, 900.0).0;
             let v = islands(&st, &sh, &mut ctx, None);

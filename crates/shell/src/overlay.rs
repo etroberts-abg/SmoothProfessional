@@ -71,6 +71,8 @@ pub enum Side {
     Here,
     /// Only the pill, because it has something to say.
     Pill,
+    /// Only a notification.
+    News,
     /// Nothing of it, but there is a panel in the middle of the screen.
     Panel,
     /// Nothing at all, and the window is gone too.
@@ -87,13 +89,17 @@ pub struct Scene {
     /// Something belonging to the bar is open.
     pub used: bool,
     pub middle: bool,
+    /// The pill has something to say.
     pub news: bool,
+    /// There is a notification.
+    pub toast: bool,
 }
 impl Side {
     pub fn of(s: Scene) -> Side {
         match s {
             _ if !s.away || s.revealed || s.used => Side::Here,
             _ if s.news => Side::Pill,
+            _ if s.toast => Side::News,
             _ if s.middle => Side::Panel,
             _ => Side::Gone,
         }
@@ -102,6 +108,7 @@ impl Side {
         match self {
             Side::Here => true,
             Side::Pill => i == Island::Pill,
+            Side::News => i == Island::News,
             Side::Panel | Side::Gone => false,
         }
     }
@@ -1012,6 +1019,8 @@ mod tests {
         assert_eq!(Side::of(Scene { used: true, news: true, ..away }), Side::Here);
         assert_eq!(Side::of(Scene { news: true, middle: true, ..away }), Side::Pill);
         assert_eq!(Side::of(Scene { middle: true, ..away }), Side::Panel);
+        assert_eq!(Side::of(Scene { toast: true, middle: true, ..away }), Side::News);
         assert!(Side::Pill.shows(Island::Pill) && !Side::Pill.shows(Island::Apps));
+        assert!(Side::News.shows(Island::News) && !Side::News.shows(Island::Pill));
     }
 }
