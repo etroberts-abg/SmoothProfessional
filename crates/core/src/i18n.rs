@@ -464,7 +464,15 @@ mod tests {
     #[test]
     fn catalogs_are_whole() {
         assert_eq!(LOCALES[SOURCE].code, "en");
-        assert!(LOCALES[SOURCE].texts().one.is_empty());
+        // English needs a line only where it says something else than the source does.
+        let (own, all) = (LOCALES[SOURCE].texts(), find("pl").unwrap().texts());
+        for (key, value) in &own.one {
+            assert!(all.one.contains_key(key), "en: no such text: {key}");
+            assert!(!value.is_empty() && key.matches("{}").count() == value.matches("{}").count(), "en: {key}");
+        }
+        for (key, forms) in &own.forms {
+            assert!(all.forms.contains_key(key) && forms.len() == 2, "en: {key}");
+        }
         let codes: HashSet<_> = LOCALES.iter().map(|l| l.code).collect();
         assert_eq!(codes.len(), LOCALES.len(), "a code is used twice");
         let mut tags = HashSet::new();

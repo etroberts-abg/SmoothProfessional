@@ -388,7 +388,7 @@ fn boards(ui: &mut Ui, mut a: Rect, i: Island) {
     let st = ui.st;
     let name = if i == Island::Pill { WORK } else { super::settings::island_name(i) };
     let when = match &st.boards {
-        _ if st.boards_late => "The command did not answer".to_string(),
+        _ if st.boards_late => "No response".to_string(),
         Some((_, at)) => st.clock(smooth_core::date::minutes(*at)),
         None => String::new(),
     };
@@ -407,7 +407,7 @@ fn boards(ui: &mut Ui, mut a: Rect, i: Island) {
     }
     match board(st, i) {
         Some(b) => ui.out.body = Some((a, board_height(b))),
-        None if st.cfg.board.command.is_empty() => ui.empty(a, g::SHIELD, "Not set up", "Name a command under [board] in config.toml"),
+        None if st.cfg.board.command.is_empty() => ui.empty(a, g::SHIELD, "Not set up", "Command missing: [board] in config.toml"),
         None => ui.empty(a, g::SHIELD, "Checking", ""),
     }
 }
