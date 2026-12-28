@@ -239,6 +239,7 @@ pub fn claude_setup() -> Result<(), String> {
 /// Give the user their own status line back, and forget what Claude Code told.
 pub fn claude_undo() -> Result<(), String> {
     let _ = std::fs::remove_file(crate::jobs::claude_file());
+    let _ = std::fs::remove_file(crate::jobs::claude_desktop_file());
     let mut m = read_settings()?;
     if !line_of(&m).is_some_and(|c| c.contains(FLAG)) {
         return Ok(());
@@ -264,13 +265,26 @@ fn git_bash() -> Option<PathBuf> {
     told.into_iter().chain(found.map(|d| d.join("bash.exe"))).find(|p| p.is_file())
 }
 
+/// Whose limits these are: Claude Code can be signed in to another account than the app.
+fn with_org(json: &str) -> String {
+    let home = std::env::var_os("CLAUDE_CONFIG_DIR").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
+    let login = home.and_then(|h| std::fs::read_to_string(h.join(".claude.json")).ok()).and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+    let org = login.as_ref().and_then(|l| l.pointer("/oauthAccount/organizationUuid")?.as_str());
+    match (org, serde_json::from_str::<serde_json::Value>(json)) {
+        (Some(org), Ok(serde_json::Value::Object(mut m))) => {
+            m.insert("org".into(), org.into());
+            serde_json::Value::Object(m).to_string()
+        }
+        _ => json.into(),
+    }
+}
 /// The status line itself: remember the limits, then print what the user's own line prints.
 pub fn claude_line() {
     let mut json = String::new();
     let _ = std::io::stdin().read_to_string(&mut json);
-    let plan = smooth_core::usage::claude(&json, util::now());
+    let plan = smooth_core::usage::claude(&json, util::now(), None);
     if plan.is_some() {
-        let _ = write_atomic(&crate::jobs::claude_file(), json.as_bytes());
+        let _ = write_atomic(&crate::jobs::claude_file(), with_org(&json).as_bytes());
     }
     if let Ok(line) = std::fs::read_to_string(earlier_line()) {
         let bash = (std::env::var_os("MSYSTEM").is_some() || std::env::var_os("SHELL").is_some()).then(git_bash).flatten();

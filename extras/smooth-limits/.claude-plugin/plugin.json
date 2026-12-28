@@ -1,0 +1,1 @@
+{ "name": "smooth-limits", "version": "0.1.0", "description": "Writes how much of the Claude plan is used to a local file for the Smooth bar.", "author": { "name": "etroberts-abg" } }

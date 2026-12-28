@@ -1141,6 +1141,9 @@ impl App {
                     // A new account's lower usage is not a reset of the previous plan.
                     self.used_up.retain(|(id, _, _), _| id != "codex");
                 }
+                if st.found.claude_org != found.claude_org {
+                    self.used_up.retain(|(id, _, _), _| id != "claude");
+                }
                 if st.accounts != accounts || st.found != found {
                     (st.accounts, st.found) = (accounts, found);
                     self.dirty |= topic::LIMITS;

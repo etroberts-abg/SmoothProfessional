@@ -376,6 +376,10 @@ pub fn github(link: &Link, user: &str) {
 pub fn claude_file() -> PathBuf {
     data_dir().join("claude.json")
 }
+/// Where the mod in `extras/smooth-limits` leaves the same for the sessions of the Claude app, which have no status line.
+pub fn claude_desktop_file() -> PathBuf {
+    data_dir().join("claude-desktop.json")
+}
 fn age(p: &std::path::Path) -> Option<i64> {
     Some(p.metadata().ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64)
 }
@@ -388,6 +392,8 @@ pub struct Found {
     pub t3: Option<usize>,
     /// The Claude app writes its limits down here.
     pub claude: bool,
+    /// The account the Claude app is signed in to.
+    pub claude_org: Option<String>,
     /// Accounts in each source of one's own.
     pub own: Vec<usize>,
 }
@@ -451,13 +457,16 @@ fn answer(exe: &str, args: &[String], most: Duration) -> Option<String> {
 pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
     let (link, cfg) = (link.clone(), cfg.clone());
     thread("limits", move || {
-        let f = claude_file();
         let app = claude_app_file();
         let claude = app.is_some();
+        let claude_org = claude_org(app.as_ref());
+        let org = claude_org.as_deref();
         let mut all = vec![];
         if cfg.claude {
-            all.extend(std::fs::read_to_string(&f).ok().and_then(|t| usage::claude(&t, age(&f)?)));
-            all.extend(app.and_then(claude_app));
+            for f in [claude_desktop_file(), claude_file()] {
+                all.extend(std::fs::read_to_string(&f).ok().and_then(|t| usage::claude(&t, age(&f)?, org)));
+            }
+            all.extend(app.and_then(|a| claude_app(a, org)));
         }
         let home = cfg.codex.then(codex_home).flatten();
         let codex_since = home.as_ref().and_then(|p| age(&p.join("auth.json")));
@@ -469,7 +478,7 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
         // It reads all accounts together, so one that stayed behind was removed there.
         let newest = t3.iter().map(|p| p.seen).max().unwrap_or(0);
         t3.retain(|p| p.seen > newest - 86400);
-        let mut found = Found { codex_since, t3: files.map(|_| t3.len()), claude, own: vec![] };
+        let mut found = Found { codex_since, t3: files.map(|_| t3.len()), claude, claude_org, own: vec![] };
         if cfg.t3 {
             all.extend(t3);
         }
@@ -516,7 +525,11 @@ fn claude_app_file() -> Option<Dated> {
     let files = editions.chain(dir("APPDATA").map(|d| d.join("Claude"))).map(|d| d.join(NAME));
     files.filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f))).max_by_key(|f| f.0)
 }
-fn claude_app(f: Dated) -> Option<Plan> {
+/// Its settings are next to the limits.
+fn claude_org(limits: Option<&Dated>) -> Option<String> {
+    usage::active_org(&std::fs::read_to_string(limits?.1.with_file_name("config.json")).ok()?)
+}
+fn claude_app(f: Dated, org: Option<&str>) -> Option<Plan> {
     // It is written a few times an hour and looked at more often.
     static KEPT: Mutex<Option<(Dated, String)>> = Mutex::new(None);
     let mut kept = KEPT.lock().unwrap();
@@ -524,7 +537,7 @@ fn claude_app(f: Dated) -> Option<Plan> {
         let text = std::fs::read_to_string(&f.1).ok()?;
         *kept = Some((f, text));
     }
-    usage::claude_app(&kept.as_ref()?.1, os::util::now())
+    usage::claude_app(&kept.as_ref()?.1, os::util::now(), org)
 }
 fn codex_home() -> Option<PathBuf> {
     std::env::var_os("CODEX_HOME").filter(|p| !p.is_empty()).map(PathBuf::from).or_else(|| Some(PathBuf::from(std::env::var_os("USERPROFILE")?).join(".codex")))

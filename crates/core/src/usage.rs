@@ -152,9 +152,21 @@ fn moment(v: &Value) -> Option<i64> {
     Some(t)
 }
 
-/// What Claude Code passes to a status line command on stdin.
-pub fn claude(json: &str, seen: i64) -> Option<Plan> {
+/// The organization the Claude app is signed in to right now, from its settings. Whoever has two accounts switches between them.
+pub fn active_org(config: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(config).ok()?;
+    v.get("lastActiveOrgUuid")?.as_str().filter(|s| !s.is_empty()).map(Into::into)
+}
+
+/// What Claude Code passes to a status line command on stdin. `org` is the account in use: a reading that says it is of another one does
+/// not count.
+pub fn claude(json: &str, seen: i64, org: Option<&str>) -> Option<Plan> {
     let v: Value = serde_json::from_str(json).ok()?;
+    if let (Some(org), Some(of)) = (org, v.get("org").and_then(Value::as_str)) {
+        if org != of {
+            return None;
+        }
+    }
     let limits = v.get("rate_limits")?;
     let win = |k: &str, length: i64| {
         let w = limits.get(k)?;
@@ -186,10 +198,11 @@ pub fn newest_codex<T>(files: &[(i64, T)], signed_in: Option<i64>, read: impl Fn
     best
 }
 /// The history the Claude app keeps of the limits of the plan. It does not say when they start over, so a limit counts as over once all
-/// of its time has gone by since.
-pub fn claude_app(json: &str, now: i64) -> Option<Plan> {
+/// of its time has gone by since. The samples of all accounts are in one list; `org` is the account in use.
+pub fn claude_app(json: &str, now: i64, org: Option<&str>) -> Option<Plan> {
     let v: Value = serde_json::from_str(json).ok()?;
-    let (seen, last) = v.get("samples")?.as_array()?.iter().filter_map(|s| Some((secs(num(s, &["t"])? / 1000.0), s.get("u")?))).max_by_key(|s| s.0)?;
+    let ours = |s: &&Value| org.is_none() || s.get("org").and_then(Value::as_str) == org;
+    let (seen, last) = v.get("samples")?.as_array()?.iter().filter(ours).filter_map(|s| Some((secs(num(s, &["t"])? / 1000.0), s.get("u")?))).max_by_key(|s| s.0)?;
     let win = |k: &str, length: i64| {
         let used = num(last, &[k])?.clamp(0.0, 100.0) as f32;
         Some(Window { label: String::new(), used: if now - seen >= length { 0.0 } else { used }, resets_at: 0, length })
@@ -306,27 +319,41 @@ mod tests {
     }
     #[test]
     fn reads_claude() {
-        let p = claude(r#"{"model":{},"rate_limits":{"five_hour":{"used_percentage":34,"resets_at":1000},"seven_day":{"used_percentage":58.5,"resets_at":2000}}}"#, 5).unwrap();
+        let p = claude(r#"{"model":{},"rate_limits":{"five_hour":{"used_percentage":34,"resets_at":1000},"seven_day":{"used_percentage":58.5,"resets_at":2000}}}"#, 5, None).unwrap();
         assert_eq!(p.windows, [win(34.0, 1000, 18000), win(58.5, 2000, 7 * DAY)]);
-        assert_eq!(claude(r#"{"rate_limits":{}}"#, 0), None);
-        assert_eq!(claude("nope", 0), None);
+        assert_eq!(claude(r#"{"rate_limits":{}}"#, 0, None), None);
+        assert_eq!(claude("nope", 0, None), None);
     }
     const APP: &str = r#"{"version":2,"samples":[{"t":100000000,"org":"a","u":{"fh":9,"sd":28}},{"t":101000000,"org":"a","u":{"fh":12,"sd":28}},{"t":99000000,"u":{}}]}"#;
     #[test]
     fn reads_the_claude_app() {
-        let used = |now| claude_app(APP, now).unwrap().windows.iter().map(|w| w.used).collect::<Vec<_>>();
-        let p = claude_app(APP, 101_000).unwrap();
+        let used = |now| claude_app(APP, now, None).unwrap().windows.iter().map(|w| w.used).collect::<Vec<_>>();
+        let p = claude_app(APP, 101_000, None).unwrap();
         assert_eq!((p.id.as_str(), p.seen), ("claude", 101_000));
         assert_eq!(p.windows, [win(12.0, 0, 18000), win(28.0, 0, 7 * DAY)]);
         assert_eq!((used(101_000 + 17_999), used(101_000 + 18_000), used(101_000 + 7 * DAY)), (vec![12.0, 28.0], vec![0.0, 28.0], vec![0.0, 0.0]));
         for bad in ["", "[]", "{}", r#"{"samples":[]}"#, r#"{"samples":[{"t":1,"u":{}}]}"#, r#"{"samples":[{"t":"x","u":{"fh":1}}]}"#] {
-            assert_eq!(claude_app(bad, 0), None, "{bad}");
+            assert_eq!(claude_app(bad, 0, None), None, "{bad}");
         }
     }
     #[test]
+    fn only_the_account_in_use_counts() {
+        let org = active_org(r#"{"lastActiveOrgUuid":"a","x":1}"#);
+        assert_eq!(org.as_deref(), Some("a"));
+        for none in ["", "{}", r#"{"lastActiveOrgUuid":""}"#, r#"{"lastActiveOrgUuid":3}"#] {
+            assert_eq!(active_org(none), None, "{none}");
+        }
+        let app = r#"{"samples":[{"t":100000000,"org":"a","u":{"fh":9}},{"t":101000000,"org":"b","u":{"fh":70}}]}"#;
+        let used = |org| claude_app(app, 101_000, org).map(|p| p.windows[0].used);
+        assert_eq!((used(Some("a")), used(Some("b")), used(Some("c")), used(None)), (Some(9.0), Some(70.0), None, Some(70.0)));
+        let line = |org: &str| format!(r#"{{{org}"rate_limits":{{"five_hour":{{"used_percentage":5,"resets_at":9}}}}}}"#);
+        let counts = |json: &str| claude(json, 0, org.as_deref()).is_some();
+        assert!(counts(&line(r#""org":"a","#)) && counts(&line("")) && !counts(&line(r#""org":"b","#)));
+    }
+    #[test]
     fn an_older_reading_can_know_when_it_starts_over() {
-        let line = |resets: i64, seen| claude(&format!(r#"{{"rate_limits":{{"five_hour":{{"used_percentage":5,"resets_at":{resets}}}}}}}"#), seen).unwrap();
-        let app = || claude_app(APP, 101_000).unwrap();
+        let line = |resets: i64, seen| claude(&format!(r#"{{"rate_limits":{{"five_hour":{{"used_percentage":5,"resets_at":{resets}}}}}}}"#), seen, None).unwrap();
+        let app = || claude_app(APP, 101_000, None).unwrap();
         for all in [vec![line(110_000, 95_000), app()], vec![app(), line(110_000, 95_000)]] {
             let m = merge(all);
             assert_eq!((m.len(), &m[0].windows[..]), (1, &[win(12.0, 110_000, 18000), win(28.0, 0, 7 * DAY)][..]));
