@@ -407,6 +407,7 @@ Windows key and Alt+Tab = Tecla Windows e Alt+Tab
 Open Start and the window switcher from here = Abrem o Iniciar e o alternador de janelas daqui
 Be there right after signing in = Estar pronto logo depois de entrar
 in use = em uso
+Temperature = Temperatura
 Download = Download
 Upload = Upload
 Disk = Disco

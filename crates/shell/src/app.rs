@@ -1028,6 +1028,10 @@ impl App {
             }
             Msg::Stats(s, top) => {
                 st.cpu.push_back(s.cpu);
+                st.temps.push_back(s.temp.unwrap_or(0.0));
+                while st.temps.len() > 60 {
+                    st.temps.pop_front();
+                }
                 st.traffic.push_back((s.down as f32, s.up as f32));
                 while st.cpu.len() > 60 {
                     st.cpu.pop_front();

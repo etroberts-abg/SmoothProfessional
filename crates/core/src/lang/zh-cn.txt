@@ -406,6 +406,7 @@ Windows key and Alt+Tab = Windows 键和 Alt+Tab
 Open Start and the window switcher from here = 使用 Smooth 的开始菜单和窗口切换器
 Be there right after signing in = 登录后自动启动
 in use = 已用
+Temperature = 温度
 Download = 下载
 Upload = 上传
 Disk = 磁盘

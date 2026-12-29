@@ -404,6 +404,7 @@ Windows key and Alt+Tab = Klávesa Windows a Alt+Tab
 Open Start and the window switcher from here = Otevírají Start a přepínač oken ze Smoothu
 Be there right after signing in = Být připraven hned po přihlášení
 in use = používáno
+Temperature = Teplota
 Download = Stahování
 Upload = Nahrávání
 Disk = Disk

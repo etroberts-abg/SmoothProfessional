@@ -384,6 +384,8 @@ pub struct State {
 
     pub stats: os::stats::Stats,
     pub cpu: VecDeque<f32>,
+    /// Processor temperatures in °C, sampled with `cpu`. 0 where none was read.
+    pub temps: VecDeque<f32>,
     pub traffic: VecDeque<(f32, f32)>,
     pub top: Vec<os::stats::Process>,
 
@@ -477,6 +479,7 @@ impl State {
             in_use: Default::default(),
             stats: Default::default(),
             cpu: Default::default(),
+            temps: Default::default(),
             traffic: Default::default(),
             top: vec![],
             notes: vec![],

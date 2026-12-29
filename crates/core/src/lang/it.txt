@@ -403,6 +403,7 @@ Windows key and Alt+Tab = Tasto Windows e Alt+Tab
 Open Start and the window switcher from here = Apre Start e il selettore finestre da Smooth
 Be there right after signing in = Pronto subito dopo l'accesso
 in use = in uso
+Temperature = Temperatura
 Download = Download
 Upload = Upload
 Disk = Disco

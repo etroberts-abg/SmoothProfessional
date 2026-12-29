@@ -405,6 +405,7 @@ Windows key and Alt+Tab = Windows 키와 Alt+Tab
 Open Start and the window switcher from here = 여기서 시작 화면과 창 전환기를 엽니다
 Be there right after signing in = 로그인 직후 실행
 in use = 사용 중
+Temperature = 온도
 Download = 다운로드
 Upload = 업로드
 Disk = 디스크

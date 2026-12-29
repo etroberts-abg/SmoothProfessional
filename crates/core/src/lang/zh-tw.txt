@@ -406,6 +406,7 @@ Windows key and Alt+Tab = Windows 鍵與 Alt+Tab
 Open Start and the window switcher from here = 用來開啟 Smooth 的「開始」與視窗切換器
 Be there right after signing in = 登入後立即啟動
 in use = 使用中
+Temperature = 溫度
 Download = 下載
 Upload = 上傳
 Disk = 磁碟

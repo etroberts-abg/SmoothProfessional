@@ -406,6 +406,7 @@ Windows key and Alt+Tab = Tecla Windows y Alt+Tab
 Open Start and the window switcher from here = Abren el menú Inicio y el selector de ventanas desde aquí
 Be there right after signing in = Estará listo justo después de iniciar sesión
 in use = en uso
+Temperature = Temperatura
 Download = Descarga
 Upload = Subida
 Disk = Disco

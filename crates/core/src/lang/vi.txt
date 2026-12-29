@@ -407,6 +407,7 @@ Windows key and Alt+Tab = Phím Windows và Alt+Tab
 Open Start and the window switcher from here = Mở Start và trình chuyển cửa sổ của Smooth
 Be there right after signing in = Sẵn sàng ngay sau khi đăng nhập
 in use = đang dùng
+Temperature = Nhiệt độ
 Download = Tải xuống
 Upload = Tải lên
 Disk = Đĩa

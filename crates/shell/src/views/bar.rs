@@ -156,7 +156,7 @@ fn on_bar(st: &State) -> impl Iterator<Item = (&smooth_core::usage::Plan, smooth
     st.accounts.iter().zip(seats).filter(|x| x.1 == smooth_core::config::Seat::Bar).filter_map(|(p, _)| Some((p, p.main(st.cfg.ai.number, utc(st))?)))
 }
 
-fn chip_degrees(celsius: f32) -> String {
+pub fn chip_degrees(celsius: f32) -> String {
     format!("{celsius:.0}°C")
 }
 
