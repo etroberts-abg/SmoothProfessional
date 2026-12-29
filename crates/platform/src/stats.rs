@@ -7,6 +7,7 @@ use windows::Win32::NetworkManagement::IpHelper::*;
 use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::Diagnostics::ToolHelp::*;
 use windows::Win32::System::Ioctl::*;
+use windows::Win32::System::Performance::*;
 use windows::Win32::System::ProcessStatus::*;
 use windows::Win32::System::SystemInformation::*;
 use windows::Win32::System::Threading::*;
@@ -31,6 +32,8 @@ pub struct Stats {
     /// Bytes per second.
     pub down: f64,
     pub up: f64,
+    /// Hottest thermal zone of the firmware, in °C. None where Windows reports none.
+    pub temp: Option<f32>,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Process {
@@ -49,6 +52,57 @@ pub struct Sampler {
     per_process: HashMap<u32, (u64, u64)>,
     process_total: u64,
     top_at: Option<Instant>,
+    thermal: Option<Thermal>,
+}
+
+/// An open performance counter query over every thermal zone. Needs no rights.
+struct Thermal {
+    query: PDH_HQUERY,
+    counter: PDH_HCOUNTER,
+}
+
+impl Thermal {
+    fn open() -> Self {
+        let (mut query, mut counter) = (PDH_HQUERY::default(), PDH_HCOUNTER::default());
+        unsafe {
+            if PdhOpenQueryW(None, 0, &mut query) == 0 {
+                PdhAddEnglishCounterW(query, w!(r"\Thermal Zone Information(*)\High Precision Temperature"), 0, &mut counter);
+            }
+        }
+        Thermal { query, counter }
+    }
+
+    fn read(&self) -> Option<f32> {
+        unsafe {
+            if PdhCollectQueryData(self.query) != 0 {
+                return None;
+            }
+            let (mut bytes, mut n) = (0u32, 0u32);
+            PdhGetFormattedCounterArrayW(self.counter, PDH_FMT_DOUBLE, &mut bytes, &mut n, None);
+            // u64 elements keep the buffer aligned for the items.
+            let mut buf = vec![0u64; (bytes as usize).div_ceil(8)];
+            let items = buf.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W;
+            if bytes == 0 || PdhGetFormattedCounterArrayW(self.counter, PDH_FMT_DOUBLE, &mut bytes, &mut n, Some(items)) != 0 {
+                return None;
+            }
+            let zones = std::slice::from_raw_parts(items, n as usize);
+            zones.iter().filter_map(|z| celsius(z.FmtValue.Anonymous.doubleValue)).reduce(f32::max)
+        }
+    }
+}
+
+impl Drop for Thermal {
+    fn drop(&mut self) {
+        unsafe {
+            PdhCloseQuery(self.query);
+        }
+    }
+}
+
+/// The counter is in tenths of a kelvin. Readings outside a working computer's range are a broken sensor.
+fn celsius(tenths: f64) -> Option<f32> {
+    let c = (tenths / 10.0 - 273.15) as f32;
+    (c > 0.0 && c < 150.0).then_some(c)
 }
 
 fn ft(t: FILETIME) -> u64 {
@@ -87,7 +141,15 @@ impl Sampler {
         } else {
             self.drives.clear();
         }
-        Stats { cpu: if first || dt == 0 { 0.0 } else { 1.0 - di as f32 / dt as f32 }, mem_used: m.ullTotalPhys - m.ullAvailPhys, mem_total: m.ullTotalPhys, disks: list, down, up }
+        Stats {
+            cpu: if first || dt == 0 { 0.0 } else { 1.0 - di as f32 / dt as f32 },
+            mem_used: m.ullTotalPhys - m.ullAvailPhys,
+            mem_total: m.ullTotalPhys,
+            disks: list,
+            down,
+            up,
+            temp: self.thermal.get_or_insert_with(Thermal::open).read(),
+        }
     }
 
     /// Partitions of one drive share its activity, as in Task Manager.
@@ -244,6 +306,12 @@ mod tests {
         assert_eq!(busy((10, 100), (10, 100)), 0.0);
         // After a drive was taken out and another has its number.
         assert_eq!(busy((500, 900), (1, 2)), 0.0);
+    }
+    #[test]
+    fn temperature_is_read_from_tenths_of_a_kelvin() {
+        assert!((celsius(3652.0).unwrap() - 92.05).abs() < 0.01);
+        assert_eq!(celsius(0.0), None);
+        assert_eq!(celsius(9999.0), None);
     }
     #[test]
     fn process_cpu_ignores_reused_pids_and_clears_state() {
