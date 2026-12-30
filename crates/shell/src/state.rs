@@ -55,6 +55,7 @@ pub enum Quick {
     Bluetooth,
     Sound,
     Power,
+    Display,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -230,6 +231,8 @@ pub enum Act {
     LookForUpdate,
     Update,
     ColorPicker,
+    /// One screen alone, or all of them (`None`).
+    Screens(Option<(u32, i32, u32)>),
     Quit,
     RestartExplorer,
 }
@@ -378,6 +381,8 @@ pub struct State {
     pub net: os::net::Net,
     pub battery: Option<os::power::Battery>,
     pub screens: Vec<os::power::Screen>,
+    /// The screens plugged in, read when the page about them opens.
+    pub displays: Vec<os::displays::Display>,
     pub mode: Option<os::power::Mode>,
     pub plans: Vec<os::power::Plan>,
     pub in_use: os::privacy::InUse,
@@ -474,6 +479,7 @@ impl State {
             net: Default::default(),
             battery: None,
             screens: vec![],
+            displays: vec![],
             mode: None,
             plans: vec![],
             in_use: Default::default(),

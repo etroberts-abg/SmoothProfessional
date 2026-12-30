@@ -1776,6 +1776,7 @@ impl App {
                     Quick::Main => {
                         let _ = self.to.net.send(net::Cmd::Refresh);
                     }
+                    Quick::Display => self.st.displays = smooth_platform::displays::list(),
                     _ => {}
                 }
             }

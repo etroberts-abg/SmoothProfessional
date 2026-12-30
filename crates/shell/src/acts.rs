@@ -11,7 +11,7 @@ use smooth_core::removal::Remove;
 use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::{quickadd, Rect};
-use smooth_platform::{apps, audio, clipboard, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
+use smooth_platform::{apps, audio, clipboard, displays, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::RECT;
 
@@ -411,6 +411,12 @@ impl App {
                     self.st.update.stage = Stage::Fetching(0.0);
                     self.dirty |= topic::UPDATE;
                     crate::update::fetch(&self.link, r, self.run.trial);
+                }
+            }
+            Act::Screens(which) => {
+                self.close(false);
+                if !self.run.hands_off && !which.map_or_else(|| displays::extend(false), |id| displays::only(id, false)) {
+                    self.say(tr("The screens stay as they are"), tr("Windows did not accept the change."));
                 }
             }
             Act::ColorPicker => {

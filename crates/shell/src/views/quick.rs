@@ -60,6 +60,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
         Quick::Wifi | Quick::Bluetooth => 440.0,
         Quick::Tray => (PAD * 2.0 + 48.0 + tray(st).len().max(1) as f32 * 46.0).min(500.0),
         Quick::Sound => (PAD * 2.0 + 48.0 + 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)).min(620.0),
+        Quick::Display => PAD * 2.0 + 48.0 + (1 + st.displays.len()) as f32 * 46.0,
         Quick::Power => PAD * 2.0 + 48.0 + if st.battery.is_some() { 76.0 } else { 0.0 } + if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 } + 28.0 + st.plans.len() as f32 * 42.0 + 44.0,
     };
     (W, h.min(ctx.h - 24.0))
@@ -88,6 +89,24 @@ pub fn draw(ui: &mut Ui, q: Quick) {
             ui.out.body = Some((a, 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)));
         }
         Quick::Power => power(ui, a),
+        Quick::Display => displays(ui, a),
+    }
+}
+
+/// Extend, or one screen alone. The choice in force has a tick.
+fn displays(ui: &mut Ui, mut a: Rect) {
+    let st = ui.st;
+    head(ui, &mut a, tr("Display"), None);
+    let on = st.displays.iter().filter(|d| d.active).count();
+    let mut row = |ui: &mut Ui, label: &str, current: bool, act: Act| {
+        let r = a.cut_top(46.0);
+        let kind = if current { Kind::Quiet } else { Kind::Normal };
+        ui.button(rect(r.x, r.y, r.w, 38.0), current.then_some(g::CHECK), label, kind, act);
+    };
+    row(ui, tr("Extend"), on > 1, Act::Screens(None));
+    for d in &st.displays {
+        let name = if d.name.is_empty() { tr("Built-in screen") } else { &d.name };
+        row(ui, &tr("Show only on {}").replace("{}", name), on == 1 && d.active, Act::Screens(Some(d.id)));
     }
 }
 
@@ -256,7 +275,7 @@ fn shortcuts(ui: &mut Ui, mut a: Rect) {
         (g::PICKER, tr("Colour picker"), None, Act::ColorPicker),
         (g::NIGHT, tr("Night light"), None, Act::Url("ms-settings:nightlight".into())),
         (g::CAST, tr("Cast"), None, Act::Url("ms-settings-connectabledevices:devicediscovery".into())),
-        (g::ACCESS, tr("Accessibility"), None, Act::Url("ms-settings:easeofaccess".into())),
+        (g::SCREEN, tr("Display"), None, Act::Open(What::Quick(Quick::Display))),
     ];
     let mut it = tiles.into_iter();
     for _ in 0..2 {

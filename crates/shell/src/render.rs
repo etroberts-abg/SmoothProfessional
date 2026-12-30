@@ -211,6 +211,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "sound" => What::Quick(Quick::Sound),
         "power" => What::Quick(Quick::Power),
+        "display" => {
+            let screen = |n, name: &str, active| smooth_platform::displays::Display { id: (0, 0, n), name: name.into(), active };
+            st.displays = vec![screen(1, "", true), screen(2, "DELL U2724D", true)];
+            What::Quick(Quick::Display)
+        }
         "weather" => What::Weather,
         "menu" => What::Menu(Menu::App("Notes".into())),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
