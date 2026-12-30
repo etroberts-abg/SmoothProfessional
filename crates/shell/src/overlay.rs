@@ -182,6 +182,8 @@ pub struct Overlay {
     /// Something is full screen here, and the edge belongs to it.
     kept_off: bool,
     hide_at: Option<Instant>,
+    /// Another screen touches this one above, below: see `edge_strip`.
+    neighbours: (bool, bool),
 }
 
 impl Overlay {
@@ -243,6 +245,7 @@ impl Overlay {
             unseen: false,
             kept_off: false,
             hide_at: None,
+            neighbours: smooth_platform::util::neighbours(m, &smooth_platform::util::monitors()),
         };
         win::visible(show, true);
         win::visible(input, true);
@@ -595,13 +598,32 @@ impl Overlay {
         [&self.sheet, &self.pop, &self.cargo].into_iter().flatten().flat_map(|s| s.page.out.thumbs.iter().map(move |(h, r)| (*h, px(r.offset(s.rect.x, s.rect.y), k)))).collect()
     }
 
+    /// Screens were rearranged without this one changing.
+    pub fn look_beside(&mut self, st: &State, all: &[Monitor]) {
+        let now = smooth_platform::util::neighbours(&self.m, all);
+        if std::mem::replace(&mut self.neighbours, now) != now {
+            self.mask(st);
+        }
+    }
+
+    /// The height, in pixels, of what calls a hidden bar back. The edge of the desktop stops the pointer,
+    /// so a thread is enough there. With another screen beyond it the pointer runs on, and needs more.
+    pub fn edge_strip(&self, st: &State) -> i32 {
+        let beyond = if st.cfg.bar.edge == Edge::Bottom { self.neighbours.1 } else { self.neighbours.0 };
+        if beyond {
+            (8.0 * self.m.scale).round() as i32
+        } else {
+            (2.0 * self.scale).round().max(2.0) as i32
+        }
+    }
+
     /// Take clicks exactly where there is glass.
     fn mask(&mut self, st: &State) {
         let k = self.scale;
         let mut v: Vec<_> = vec![];
         if self.side != Side::Here && !self.kept_off {
             // A thread at the edge brings the bar back.
-            let strip = (2.0 * k).round().max(2.0) as i32;
+            let strip = self.edge_strip(st);
             let y = if st.cfg.bar.edge == Edge::Bottom { self.m.h - strip } else { 0 };
             v.push((0, y, self.m.w, y + strip, 0));
         }

@@ -242,6 +242,29 @@ pub fn monitor_at(x: i32, y: i32) -> isize {
     unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST).0 as isize }
 }
 
+/// Which of the other screens touch `m`: `(above, below)`. There the pointer is not stopped by the edge.
+pub fn neighbours(m: &Monitor, all: &[Monitor]) -> (bool, bool) {
+    let beside = |o: &&Monitor| o.id != m.id && o.x < m.x + m.w && m.x < o.x + o.w;
+    (all.iter().filter(beside).any(|o| o.y + o.h == m.y), all.iter().filter(beside).any(|o| o.y == m.y + m.h))
+}
+
+#[cfg(test)]
+mod neighbour_tests {
+    use super::*;
+
+    fn screen(id: isize, x: i32, y: i32, w: i32, h: i32) -> Monitor {
+        Monitor { id, name: String::new(), x, y, w, h, scale: 1.0, primary: id == 1 }
+    }
+
+    #[test]
+    fn a_screen_below_or_above_is_seen_and_one_beside_is_not() {
+        let all = [screen(1, 0, 0, 2560, 1440), screen(2, 354, 1440, 1536, 960), screen(3, 2560, 0, 1920, 1080)];
+        assert_eq!(neighbours(&all[0], &all), (false, true));
+        assert_eq!(neighbours(&all[1], &all), (true, false));
+        assert_eq!(neighbours(&all[2], &all), (false, false));
+    }
+}
+
 /// Open anything the shell can open: a path, a link, `ms-settings:` pages.
 pub fn open(target: &str) -> bool {
     run(target, "", false)

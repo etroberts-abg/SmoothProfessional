@@ -1309,8 +1309,10 @@ impl App {
                     s.check_thumbs();
                 }
             }
+            let all = util::monitors();
             for s in &mut self.screens {
                 s.check_strip(&self.st);
+                s.look_beside(&self.st, &all);
             }
             return;
         }
@@ -1618,7 +1620,7 @@ impl App {
         (util::monitor_at(x, y) == s.m.id).then(|| s.point(x - s.m.x, 0).0)
     }
     pub fn at_edge(&self, s: &Overlay) -> bool {
-        self.depth(s).is_some_and(|d| (d as f32) <= (6.0 * s.scale).max(4.0))
+        self.depth(s).is_some_and(|d| (d as f32) <= (6.0 * s.scale).max(4.0).max(s.edge_strip(&self.st) as f32))
     }
     fn near(&self, s: &Overlay) -> bool {
         self.depth(s).is_some_and(|d| (d as f32) < 80.0 * s.scale)
